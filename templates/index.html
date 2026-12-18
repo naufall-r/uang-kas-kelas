@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{{APP_NAME}}</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-slate-100 text-slate-800 min-h-screen">
+    <header class="bg-indigo-600 text-white shadow">
+        <div class="max-w-6xl mx-auto px-4 py-5 flex items-center justify-between gap-4">
+            <div>
+                <h1 class="text-2xl font-bold">{{APP_NAME}}</h1>
+                <p class="text-indigo-100 text-sm">Catatan Pemasukan & Pengeluaran Kas Kelas</p>
+            </div>
+            {{STATUS_HEADER}}
+        </div>
+    </header>
+
+    <main class="max-w-6xl mx-auto px-4 py-8 space-y-6">
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div class="bg-white p-5 rounded-xl shadow-sm border border-slate-200">
+                <p class="text-sm text-slate-500">Total Saldo Kas</p>
+                <p class="text-2xl font-bold text-indigo-600 mt-1">{{TOTAL_SALDO}}</p>
+            </div>
+            <div class="bg-white p-5 rounded-xl shadow-sm border border-slate-200">
+                <p class="text-sm text-slate-500">Total Pemasukan</p>
+                <p class="text-2xl font-bold text-emerald-600 mt-1">{{TOTAL_MASUK}}</p>
+            </div>
+            <div class="bg-white p-5 rounded-xl shadow-sm border border-slate-200">
+                <p class="text-sm text-slate-500">Total Pengeluaran</p>
+                <p class="text-2xl font-bold text-rose-600 mt-1">{{TOTAL_KELUAR}}</p>
+            </div>
+        </div>
+
+        {{BAGIAN_FORM}}
+
+        <div class="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
+            <div class="px-6 py-4 border-b border-slate-200">
+                <h2 class="text-lg font-semibold">Riwayat Transaksi Kas</h2>
+            </div>
+            <div class="overflow-x-auto">
+                <table class="w-full text-left border-collapse">
+                    <thead>
+                        <tr class="bg-slate-50 border-b border-slate-200 text-xs uppercase text-slate-500">
+                            <th class="py-3 px-4">No</th>
+                            <th class="py-3 px-4">Tanggal</th>
+                            <th class="py-3 px-4">Nama</th>
+                            <th class="py-3 px-4">Jenis</th>
+                            <th class="py-3 px-4">Metode</th>
+                            <th class="py-3 px-4">Keterangan</th>
+                            <th class="py-3 px-4 text-right">Nominal</th>
+                            <th class="py-3 px-4 text-center">Aksi</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {{BARIS_TABEL}}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </main>
+
+    <script>
+        const tanggalInput = document.getElementById('tanggal');
+        if (tanggalInput) {
+            tanggalInput.valueAsDate = new Date();
+        }
+
+        const jenisSelect = document.getElementById('jenis');
+        const labelNama = document.getElementById('label-nama');
+        const labelKeterangan = document.getElementById('label-keterangan');
+        const inputKeterangan = document.getElementById('keterangan');
+
+        function perbaruiLabelForm() {
+            if (!jenisSelect) return;
+            if (jenisSelect.value === 'keluar') {
+                labelNama.textContent = 'Penanggung Jawab';
+                labelKeterangan.textContent = 'Untuk Keperluan / Beli Apa *';
+                inputKeterangan.placeholder = 'Contoh: Beli spidol, fotokopi';
+                inputKeterangan.required = true;
+            } else {
+                labelNama.textContent = 'Nama Siswa';
+                labelKeterangan.textContent = 'Keterangan';
+                inputKeterangan.placeholder = 'Contoh: Kas minggu ke-1';
+                inputKeterangan.required = false;
+            }
+        }
+
+        if (jenisSelect) {
+            jenisSelect.addEventListener('change', perbaruiLabelForm);
+            perbaruiLabelForm();
+        }
+    </script>
+</body>
+</html>
