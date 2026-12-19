@@ -1,96 +1,292 @@
 <!DOCTYPE html>
 <html lang="id">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>{{APP_NAME}}</title>
-    <script src="https://cdn.tailwindcss.com"></script>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Kas Kelas Teknik INFORMATIKA</title>
+  <style>
+    * { box-sizing: border-box; font-family: 'Segoe UI', system-ui, sans-serif; }
+    body { margin: 0; background: #f1f5f9; color: #1e293b; }
+    header {
+      background: #4f46e5; color: #fff; padding: 20px 32px;
+      display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px;
+    }
+    header h1 { margin: 0; font-size: 22px; }
+    header p { margin: 4px 0 0; font-size: 13px; opacity: 0.9; }
+    .user-bar { display: flex; align-items: center; gap: 10px; }
+    .pill {
+      background: rgba(255,255,255,0.2); padding: 6px 14px; border-radius: 999px;
+      font-size: 13px; font-weight: 600;
+    }
+    .btn-logout {
+      background: rgba(255,255,255,0.2); color: #fff; border: none; padding: 7px 14px;
+      border-radius: 999px; font-size: 13px; font-weight: 600; cursor: pointer;
+    }
+    .btn-logout:hover { background: rgba(255,255,255,0.32); }
+
+    .container { max-width: 1180px; margin: 24px auto; padding: 0 20px 40px; }
+    .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; margin-bottom: 24px; }
+    .card {
+      background: #fff; border-radius: 12px; padding: 20px;
+      box-shadow: 0 2px 10px rgba(15,23,42,0.05); margin-bottom: 20px;
+    }
+    .cards .card { margin-bottom: 0; }
+    .card-title { font-size: 13px; color: #64748b; margin-bottom: 8px; }
+    .stat { font-size: 24px; font-weight: 800; margin: 0; }
+    .stat-saldo { color: #4f46e5; }
+    .stat-masuk { color: #059669; }
+    .stat-keluar { color: #e11d48; }
+
+    h2 { margin: 0 0 16px; font-size: 17px; }
+    .form-grid {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; align-items: end;
+    }
+    label { display: block; font-size: 12px; font-weight: 600; color: #475569; margin-bottom: 5px; }
+    input, select {
+      width: 100%; padding: 9px 10px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 14px;
+      background: #fff; outline: none;
+    }
+    input:focus, select:focus { border-color: #4f46e5; }
+    .btn-primary {
+      background: #4f46e5; color: #fff; border: none; padding: 10px 18px;
+      border-radius: 8px; font-size: 14px; font-weight: 600; cursor: pointer;
+    }
+    .btn-primary:hover { background: #4338ca; }
+    .btn-secondary {
+      background: #e2e8f0; color: #1e293b; border: none; padding: 10px 14px;
+      border-radius: 8px; font-size: 14px; font-weight: 600; cursor: pointer; text-decoration: none;
+      display: inline-block; text-align: center;
+    }
+    .btn-export {
+      background: #059669; color: #fff; padding: 9px 14px; border-radius: 8px;
+      font-size: 13px; font-weight: 600; text-decoration: none;
+    }
+    .btn-export:hover { background: #047857; }
+
+    .table-header {
+      display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin-bottom: 14px;
+    }
+    .filter-bar {
+      display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; align-items: center;
+    }
+    .filter-bar input { max-width: 240px; }
+    .filter-bar select { max-width: 160px; }
+
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 14px; }
+    th, td { padding: 12px 10px; border-bottom: 1px solid #e2e8f0; text-align: left; }
+    th { font-size: 12px; text-transform: uppercase; color: #64748b; background: #f8fafc; }
+
+    .badge { padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+    .badge-masuk { background: #d1fae5; color: #065f46; }
+    .badge-keluar { background: #ffe4e6; color: #be123c; }
+    .badge-metode {
+      border: 1px solid #cbd5e1; padding: 3px 8px; border-radius: 6px; font-size: 12px; color: #334155;
+    }
+    .nom-masuk { color: #059669; font-weight: 700; white-space: nowrap; }
+    .nom-keluar { color: #e11d48; font-weight: 700; white-space: nowrap; }
+
+    .aksi-group { display: flex; gap: 6px; }
+    .btn-edit {
+      background: #e0e7ff; color: #3730a3; border: none; padding: 6px 10px;
+      border-radius: 6px; font-size: 12px; font-weight: 600; cursor: pointer;
+    }
+    .btn-hapus {
+      background: #f1f5f9; color: #be123c; border: 1px solid #cbd5e1; padding: 6px 10px;
+      border-radius: 6px; font-size: 12px; font-weight: 600; cursor: pointer;
+    }
+
+    .modal-backdrop {
+      display: none; position: fixed; inset: 0; background: rgba(15,23,42,0.5);
+      align-items: center; justify-content: center; padding: 16px; z-index: 50;
+    }
+    .modal-backdrop.active { display: flex; }
+    .modal {
+      background: #fff; border-radius: 12px; padding: 24px; width: 100%; max-width: 460px;
+      box-shadow: 0 20px 40px rgba(0,0,0,0.2);
+    }
+    .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+  </style>
 </head>
-<body class="bg-slate-100 text-slate-800 min-h-screen">
-    <header class="bg-indigo-600 text-white shadow">
-        <div class="max-w-6xl mx-auto px-4 py-5 flex items-center justify-between gap-4">
-            <div>
-                <h1 class="text-2xl font-bold">{{APP_NAME}}</h1>
-                <p class="text-indigo-100 text-sm">Catatan Pemasukan & Pengeluaran Kas Kelas</p>
-            </div>
-            {{STATUS_HEADER}}
+<body>
+  <header>
+    <div>
+      <h1>Kas Kelas Teknik INFORMATIKA</h1>
+      <p>Catatan Pemasukan &amp; Pengeluaran Kas Kelas</p>
+    </div>
+    <div class="user-bar">
+      <span class="pill">Bendahara: {{USER}}</span>
+      <form action="/logout" method="POST" style="margin:0;">
+        <button type="submit" class="btn-logout">Logout</button>
+      </form>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="cards">
+      <div class="card">
+        <div class="card-title">Total Saldo Kas</div>
+        <p class="stat stat-saldo">{{SALDO}}</p>
+      </div>
+      <div class="card">
+        <div class="card-title">Total Pemasukan</div>
+        <p class="stat stat-masuk">{{TOTAL_MASUK}}</p>
+      </div>
+      <div class="card">
+        <div class="card-title">Total Pengeluaran</div>
+        <p class="stat stat-keluar">{{TOTAL_KELUAR}}</p>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Catat Transaksi Baru</h2>
+      <form action="/tambah" method="POST">
+        <div class="form-grid">
+          <div>
+            <label for="tanggal">Tanggal</label>
+            <input id="tanggal" name="tanggal" type="date" required />
+          </div>
+          <div>
+            <label for="nama">Nama Siswa</label>
+            <input id="nama" name="nama" type="text" placeholder="Contoh: Naufal" required />
+          </div>
+          <div>
+            <label for="jenis">Jenis</label>
+            <select id="jenis" name="jenis" required>
+              <option value="Pemasukan">Pemasukan (Bayar Kas)</option>
+              <option value="Pengeluaran">Pengeluaran</option>
+            </select>
+          </div>
+          <div>
+            <label for="metode">Metode Pembayaran</label>
+            <select id="metode" name="metode" required>
+              <option value="Tunai">Tunai</option>
+              <option value="Transfer">Transfer</option>
+            </select>
+          </div>
+          <div>
+            <label for="nominal">Nominal (Rp)</label>
+            <input id="nominal" name="nominal" type="number" min="1" placeholder="5000" required />
+          </div>
+          <div>
+            <label for="keterangan">Keterangan</label>
+            <input id="keterangan" name="keterangan" type="text" placeholder="Contoh: Kas minggu ke-1" required />
+          </div>
         </div>
-    </header>
-
-    <main class="max-w-6xl mx-auto px-4 py-8 space-y-6">
-        <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div class="bg-white p-5 rounded-xl shadow-sm border border-slate-200">
-                <p class="text-sm text-slate-500">Total Saldo Kas</p>
-                <p class="text-2xl font-bold text-indigo-600 mt-1">{{TOTAL_SALDO}}</p>
-            </div>
-            <div class="bg-white p-5 rounded-xl shadow-sm border border-slate-200">
-                <p class="text-sm text-slate-500">Total Pemasukan</p>
-                <p class="text-2xl font-bold text-emerald-600 mt-1">{{TOTAL_MASUK}}</p>
-            </div>
-            <div class="bg-white p-5 rounded-xl shadow-sm border border-slate-200">
-                <p class="text-sm text-slate-500">Total Pengeluaran</p>
-                <p class="text-2xl font-bold text-rose-600 mt-1">{{TOTAL_KELUAR}}</p>
-            </div>
+        <div style="display:flex;justify-content:flex-end;margin-top:14px;">
+          <button type="submit" class="btn-primary">+ Simpan Catatan</button>
         </div>
+      </form>
+    </section>
 
-        {{BAGIAN_FORM}}
+    <section class="card">
+      <div class="table-header">
+        <h2 style="margin:0;">Riwayat Transaksi Kas</h2>
+        <a href="/export" class="btn-export">Export CSV (Excel)</a>
+      </div>
 
-        <div class="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
-            <div class="px-6 py-4 border-b border-slate-200">
-                <h2 class="text-lg font-semibold">Riwayat Transaksi Kas</h2>
-            </div>
-            <div class="overflow-x-auto">
-                <table class="w-full text-left border-collapse">
-                    <thead>
-                        <tr class="bg-slate-50 border-b border-slate-200 text-xs uppercase text-slate-500">
-                            <th class="py-3 px-4">No</th>
-                            <th class="py-3 px-4">Tanggal</th>
-                            <th class="py-3 px-4">Nama</th>
-                            <th class="py-3 px-4">Jenis</th>
-                            <th class="py-3 px-4">Metode</th>
-                            <th class="py-3 px-4">Keterangan</th>
-                            <th class="py-3 px-4 text-right">Nominal</th>
-                            <th class="py-3 px-4 text-center">Aksi</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        {{BARIS_TABEL}}
-                    </tbody>
-                </table>
-            </div>
+      <form action="/" method="GET" class="filter-bar">
+        <input type="text" name="q" value="{{FILTER_Q}}" placeholder="Cari nama / keterangan..." />
+        <select name="jenis">
+          <option value="" {{SEL_JENIS_ALL}}>Semua Jenis</option>
+          <option value="Pemasukan" {{SEL_JENIS_MASUK}}>Pemasukan</option>
+          <option value="Pengeluaran" {{SEL_JENIS_KELUAR}}>Pengeluaran</option>
+        </select>
+        <select name="metode">
+          <option value="" {{SEL_METODE_ALL}}>Semua Metode</option>
+          <option value="Tunai" {{SEL_METODE_TUNAI}}>Tunai</option>
+          <option value="Transfer" {{SEL_METODE_TRANSFER}}>Transfer</option>
+        </select>
+        <button type="submit" class="btn-primary">Filter</button>
+        <a href="/" class="btn-secondary">Reset</a>
+      </form>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>No</th>
+              <th>Tanggal</th>
+              <th>Nama</th>
+              <th>Jenis</th>
+              <th>Metode</th>
+              <th>Keterangan</th>
+              <th>Nominal</th>
+              <th>Aksi</th>
+            </tr>
+          </thead>
+          <tbody>
+            {{ROWS}}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <div id="editModal" class="modal-backdrop">
+    <div class="modal">
+      <h2>Edit Transaksi</h2>
+      <form id="editForm" method="POST">
+        <div style="display:grid;gap:10px;">
+          <div>
+            <label for="edit-tanggal">Tanggal</label>
+            <input id="edit-tanggal" name="tanggal" type="date" required />
+          </div>
+          <div>
+            <label for="edit-nama">Nama Siswa</label>
+            <input id="edit-nama" name="nama" type="text" required />
+          </div>
+          <div>
+            <label for="edit-jenis">Jenis</label>
+            <select id="edit-jenis" name="jenis" required>
+              <option value="Pemasukan">Pemasukan</option>
+              <option value="Pengeluaran">Pengeluaran</option>
+            </select>
+          </div>
+          <div>
+            <label for="edit-metode">Metode Pembayaran</label>
+            <select id="edit-metode" name="metode" required>
+              <option value="Tunai">Tunai</option>
+              <option value="Transfer">Transfer</option>
+            </select>
+          </div>
+          <div>
+            <label for="edit-nominal">Nominal (Rp)</label>
+            <input id="edit-nominal" name="nominal" type="number" min="1" required />
+          </div>
+          <div>
+            <label for="edit-keterangan">Keterangan</label>
+            <input id="edit-keterangan" name="keterangan" type="text" required />
+          </div>
         </div>
-    </main>
+        <div class="modal-actions">
+          <button type="button" class="btn-secondary" onclick="closeEditModal()">Batal</button>
+          <button type="submit" class="btn-primary">Simpan Perubahan</button>
+        </div>
+      </form>
+    </div>
+  </div>
 
-    <script>
-        const tanggalInput = document.getElementById('tanggal');
-        if (tanggalInput) {
-            tanggalInput.valueAsDate = new Date();
-        }
+  <script>
+    const tglInput = document.getElementById('tanggal');
+    if (tglInput && !tglInput.value) {
+      tglInput.value = new Date().toISOString().split('T')[0];
+    }
 
-        const jenisSelect = document.getElementById('jenis');
-        const labelNama = document.getElementById('label-nama');
-        const labelKeterangan = document.getElementById('label-keterangan');
-        const inputKeterangan = document.getElementById('keterangan');
+    function openEditModal(btn) {
+      document.getElementById('editForm').action = '/edit/' + btn.dataset.id;
+      document.getElementById('edit-tanggal').value = btn.dataset.tanggal;
+      document.getElementById('edit-nama').value = btn.dataset.nama;
+      document.getElementById('edit-jenis').value = btn.dataset.jenis;
+      document.getElementById('edit-metode').value = btn.dataset.metode;
+      document.getElementById('edit-nominal').value = btn.dataset.nominal;
+      document.getElementById('edit-keterangan').value = btn.dataset.keterangan;
+      document.getElementById('editModal').classList.add('active');
+    }
 
-        function perbaruiLabelForm() {
-            if (!jenisSelect) return;
-            if (jenisSelect.value === 'keluar') {
-                labelNama.textContent = 'Penanggung Jawab';
-                labelKeterangan.textContent = 'Untuk Keperluan / Beli Apa *';
-                inputKeterangan.placeholder = 'Contoh: Beli spidol, fotokopi';
-                inputKeterangan.required = true;
-            } else {
-                labelNama.textContent = 'Nama Siswa';
-                labelKeterangan.textContent = 'Keterangan';
-                inputKeterangan.placeholder = 'Contoh: Kas minggu ke-1';
-                inputKeterangan.required = false;
-            }
-        }
-
-        if (jenisSelect) {
-            jenisSelect.addEventListener('change', perbaruiLabelForm);
-            perbaruiLabelForm();
-        }
-    </script>
+    function closeEditModal() {
+      document.getElementById('editModal').classList.remove('active');
+    }
+  </script>
 </body>
 </html>

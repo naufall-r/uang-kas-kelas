@@ -1,367 +1,287 @@
+use crate::{
+    models::{escape_html, format_rupiah, FilterQuery, LoginForm, Transaksi, TransaksiForm},
+    storage::{filter_items, save_data},
+    AppState,
+};
 use axum::{
-    extract::{Path, State},
+    extract::{Form, Path, Query, State},
     http::{header, HeaderMap, StatusCode},
     response::{Html, IntoResponse, Redirect, Response},
-    Form,
 };
-use hmac::{Hmac, Mac};
-use sha2::Sha256;
-use std::sync::{Arc, Mutex};
 
-use crate::models::{FormLogin, FormTransaksi, Transaksi};
-use crate::storage;
+const LOGIN_HTML: &str = include_str!("../templates/login.html");
+const INDEX_HTML: &str = include_str!("../templates/index.html");
+const BENDAHARA_USER: &str = "sipa";
+const DEFAULT_BENDAHARA_PASS: &str = "sipa123";
 
-type HmacSha256 = Hmac<Sha256>;
-
-const COOKIE_NAME: &str = "kas_bendahara_session";
-
-#[derive(Clone)]
-pub struct AppState {
-    pub app_name: String,
-    pub bendahara_nama: String,
-    pub bendahara_password: String,
-    pub session_secret: String,
-    pub daftar_kas: Arc<Mutex<Vec<Transaksi>>>,
-}
-
-fn buat_token_sesi(nama: &str, secret: &str) -> String {
-    let mut mac = HmacSha256::new_from_slice(secret.as_bytes()).expect("HMAC key valid");
-    mac.update(nama.as_bytes());
-    let sig = hex::encode(mac.finalize().into_bytes());
-    format!("{}|{}", nama, sig)
-}
-
-fn verifikasi_sesi(headers: &HeaderMap, state: &AppState) -> Option<String> {
+fn get_logged_in_user(headers: &HeaderMap) -> Option<String> {
     let cookie_header = headers.get(header::COOKIE)?.to_str().ok()?;
     for part in cookie_header.split(';') {
         let trimmed = part.trim();
-        if let Some(val) = trimmed.strip_prefix(&format!("{}=", COOKIE_NAME)) {
-            let mut pieces = val.splitn(2, '|');
-            let nama = pieces.next()?.trim();
-            let sig = pieces.next()?.trim();
-            if nama.is_empty() || sig.is_empty() {
-                return None;
-            }
-            let expected = buat_token_sesi(nama, &state.session_secret);
-            if val == expected && nama == state.bendahara_nama {
-                return Some(nama.to_string());
+        if let Some(val) = trimmed.strip_prefix("bendahara=") {
+            if !val.is_empty() {
+                return Some(val.replace("%20", " "));
             }
         }
     }
     None
 }
 
-fn format_rupiah(angka: i64) -> String {
-    let negatif = angka < 0;
-    let s = angka.abs().to_string();
-    let mut hasil = String::new();
-    for (i, c) in s.chars().rev().enumerate() {
-        if i > 0 && i % 3 == 0 {
-            hasil.push('.');
-        }
-        hasil.push(c);
+pub async fn login_page(headers: HeaderMap) -> Response {
+    if get_logged_in_user(&headers).is_some() {
+        return Redirect::to("/").into_response();
     }
-    let terformat: String = hasil.chars().rev().collect();
-    if negatif {
-        format!("-Rp {}", terformat)
-    } else {
-        format!("Rp {}", terformat)
-    }
+    Html(LOGIN_HTML.replace("{{ERROR_MSG}}", "")).into_response()
 }
 
-fn escape_html(input: &str) -> String {
-    input
-        .replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-        .replace('"', "&quot;")
-}
+pub async fn login_action(Form(form): Form<LoginForm>) -> Response {
+    let valid_pass =
+        std::env::var("BENDAHARA_PASSWORD").unwrap_or_else(|_| DEFAULT_BENDAHARA_PASS.to_string());
+    let nama = form.nama.trim();
+    let password = form.password.trim();
 
-fn normalisasi_metode(metode: &str) -> String {
-    match metode {
-        "QRIS" => "QRIS".to_string(),
-        "Transfer Bank" => "Transfer Bank".to_string(),
-        "E-Wallet" => "E-Wallet".to_string(),
-        _ => "Tunai".to_string(),
+    if !nama.eq_ignore_ascii_case(BENDAHARA_USER) || password != valid_pass {
+        let html = LOGIN_HTML.replace(
+            "{{ERROR_MSG}}",
+            "<div class='error'>Nama atau password bendahara salah!</div>",
+        );
+        return (StatusCode::UNAUTHORIZED, Html(html)).into_response();
     }
+
+    let cookie_val = format!(
+        "bendahara={}; Path=/; HttpOnly; SameSite=Lax",
+        BENDAHARA_USER
+    );
+    let mut res = Redirect::to("/").into_response();
+    res.headers_mut()
+        .insert(header::SET_COOKIE, cookie_val.parse().unwrap());
+    res
 }
 
-pub async fn halaman_utama(
-    State(state): State<AppState>,
+pub async fn logout_action() -> Response {
+    let mut res = Redirect::to("/login").into_response();
+    res.headers_mut().insert(
+        header::SET_COOKIE,
+        "bendahara=; Path=/; Max-Age=0; HttpOnly".parse().unwrap(),
+    );
+    res
+}
+
+pub async fn index_handler(
     headers: HeaderMap,
-) -> Html<String> {
-    let bendahara_aktif = verifikasi_sesi(&headers, &state);
-    let is_bendahara = bendahara_aktif.is_some();
+    Query(query): Query<FilterQuery>,
+    State(state): State<AppState>,
+) -> Response {
+    let Some(user) = get_logged_in_user(&headers) else {
+        return Redirect::to("/login").into_response();
+    };
 
-    let data = state.daftar_kas.lock().unwrap();
+    let items = state.data.lock().unwrap();
 
-    let mut total_masuk: i64 = 0;
-    let mut total_keluar: i64 = 0;
+    let total_masuk: u64 = items
+        .iter()
+        .filter(|t| t.jenis == "Pemasukan")
+        .map(|t| t.nominal)
+        .sum();
+    let total_keluar: u64 = items
+        .iter()
+        .filter(|t| t.jenis == "Pengeluaran")
+        .map(|t| t.nominal)
+        .sum();
+    let saldo_str = if total_masuk >= total_keluar {
+        format!("Rp {}", format_rupiah(total_masuk - total_keluar))
+    } else {
+        format!("- Rp {}", format_rupiah(total_keluar - total_masuk))
+    };
 
-    for item in data.iter() {
-        if item.jenis == "masuk" {
-            total_masuk += item.nominal;
-        } else {
-            total_keluar += item.nominal;
-        }
-    }
-    let saldo = total_masuk - total_keluar;
+    let filtered = filter_items(&items, &query);
+    let mut rows_html = String::new();
 
-    let mut baris_tabel = String::new();
-    if data.is_empty() {
-        baris_tabel.push_str(
-            r#"<tr><td colspan="8" class="py-8 text-center text-slate-400">Belum ada catatan transaksi kas kelas.</td></tr>"#,
+    if filtered.is_empty() {
+        rows_html.push_str(
+            "<tr><td colspan='8' style='text-align:center;color:#64748b;padding:24px;'>Tidak ada data transaksi yang cocok.</td></tr>",
         );
     } else {
-        for (idx, item) in data.iter().rev().enumerate() {
-            let badge = if item.jenis == "masuk" {
-                r#"<span class="px-2.5 py-1 text-xs font-semibold rounded-full bg-emerald-100 text-emerald-700">Pemasukan</span>"#
+        for (idx, t) in filtered.iter().enumerate() {
+            let badge_class = if t.jenis == "Pemasukan" {
+                "badge-masuk"
             } else {
-                r#"<span class="px-2.5 py-1 text-xs font-semibold rounded-full bg-rose-100 text-rose-700">Pengeluaran</span>"#
+                "badge-keluar"
             };
-
-            let warna_nominal = if item.jenis == "masuk" {
-                "text-emerald-600 font-semibold"
+            let nominal_class = if t.jenis == "Pemasukan" {
+                "nom-masuk"
             } else {
-                "text-rose-600 font-semibold"
+                "nom-keluar"
             };
+            let sign = if t.jenis == "Pemasukan" { "+" } else { "-" };
 
-            let tanda = if item.jenis == "masuk" { "+" } else { "-" };
+            let nama_esc = escape_html(&t.nama);
+            let ket_esc = escape_html(&t.keterangan);
+            let tgl_esc = escape_html(&t.tanggal);
+            let jenis_esc = escape_html(&t.jenis);
+            let metode_esc = escape_html(&t.metode);
 
-            let kolom_aksi = if is_bendahara {
-                format!(
-                    r#"<form method="post" action="/hapus/{}" onsubmit="return confirm('Hapus catatan ini?')">
-                        <button type="submit" class="text-xs px-2.5 py-1 rounded bg-slate-200 hover:bg-rose-600 hover:text-white text-slate-700 transition">Hapus</button>
-                    </form>"#,
-                    item.id
-                )
-            } else {
-                r#"<span class="text-xs text-slate-400">Terkunci</span>"#.to_string()
-            };
-
-            baris_tabel.push_str(&format!(
-                r#"
-                <tr class="border-b border-slate-100 hover:bg-slate-50">
-                    <td class="py-3 px-4 text-sm text-slate-600">{}</td>
-                    <td class="py-3 px-4 text-sm text-slate-700">{}</td>
-                    <td class="py-3 px-4 text-sm font-medium text-slate-900">{}</td>
-                    <td class="py-3 px-4 text-sm">{}</td>
-                    <td class="py-3 px-4 text-sm"><span class="px-2.5 py-1 text-xs font-medium rounded-md bg-slate-100 text-slate-700 border border-slate-200">{}</span></td>
-                    <td class="py-3 px-4 text-sm text-slate-600">{}</td>
-                    <td class="py-3 px-4 text-sm text-right {}">{} {}</td>
-                    <td class="py-3 px-4 text-center">{}</td>
-                </tr>
-                "#,
-                idx + 1,
-                escape_html(&item.tanggal),
-                escape_html(&item.nama_siswa),
-                badge,
-                escape_html(&item.metode),
-                escape_html(&item.keterangan),
-                warna_nominal,
-                tanda,
-                format_rupiah(item.nominal),
-                kolom_aksi
+            rows_html.push_str(&format!(
+                r#"<tr>
+                    <td>{no}</td>
+                    <td>{tgl}</td>
+                    <td><strong>{nama}</strong></td>
+                    <td><span class="badge {badge_class}">{jenis}</span></td>
+                    <td><span class="badge-metode">{metode}</span></td>
+                    <td>{ket}</td>
+                    <td class="{nominal_class}">{sign} Rp {nom_fmt}</td>
+                    <td>
+                        <div class="aksi-group">
+                            <button type="button" class="btn-edit"
+                                data-id="{id}"
+                                data-tanggal="{tgl}"
+                                data-nama="{nama}"
+                                data-jenis="{jenis}"
+                                data-metode="{metode}"
+                                data-nominal="{nom_raw}"
+                                data-keterangan="{ket}"
+                                onclick="openEditModal(this)">Edit</button>
+                            <form action="/hapus/{id}" method="POST" onsubmit="return confirm('Yakin hapus catatan ini?');" style="margin:0;">
+                                <button type="submit" class="btn-hapus">Hapus</button>
+                            </form>
+                        </div>
+                    </td>
+                </tr>"#,
+                no = idx + 1,
+                id = t.id,
+                tgl = tgl_esc,
+                nama = nama_esc,
+                jenis = jenis_esc,
+                metode = metode_esc,
+                ket = ket_esc,
+                badge_class = badge_class,
+                nominal_class = nominal_class,
+                sign = sign,
+                nom_fmt = format_rupiah(t.nominal),
+                nom_raw = t.nominal
             ));
         }
     }
 
-    let status_header = if let Some(ref nama) = bendahara_aktif {
-        format!(
-            r#"<div class="flex items-center gap-3">
-                <span class="text-xs bg-emerald-400/20 border border-emerald-300/40 text-white px-3 py-1 rounded-full font-medium">Bendahara: {}</span>
-                <form method="post" action="/logout">
-                    <button type="submit" class="text-xs bg-white/15 hover:bg-white/25 text-white px-3 py-1.5 rounded-lg font-medium transition">Logout</button>
-                </form>
-            </div>"#,
-            escape_html(nama)
-        )
-    } else {
-        r#"<a href="/login" class="text-xs bg-white text-indigo-700 hover:bg-indigo-50 px-3.5 py-1.5 rounded-lg font-semibold transition shadow-sm">Login Bendahara</a>"#.to_string()
-    };
+    let q_val = escape_html(query.q.as_deref().unwrap_or(""));
+    let jenis_val = query.jenis.as_deref().unwrap_or("");
+    let metode_val = query.metode.as_deref().unwrap_or("");
 
-    let bagian_form = if is_bendahara {
-        r#"<div class="bg-white p-6 rounded-xl shadow-sm border border-slate-200">
-            <h2 class="text-lg font-semibold mb-4">Catat Transaksi Baru</h2>
-            <form method="post" action="/tambah" class="grid grid-cols-1 md:grid-cols-6 gap-4">
-                <div>
-                    <label class="block text-xs font-medium text-slate-600 mb-1">Tanggal</label>
-                    <input type="date" name="tanggal" id="tanggal" required
-                        class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
-                </div>
-                <div>
-                    <label id="label-nama" class="block text-xs font-medium text-slate-600 mb-1">Nama Siswa</label>
-                    <input type="text" name="nama_siswa" id="nama_siswa" placeholder="Contoh: Naufal" required
-                        class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
-                </div>
-                <div>
-                    <label class="block text-xs font-medium text-slate-600 mb-1">Jenis</label>
-                    <select name="jenis" id="jenis"
-                        class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
-                        <option value="masuk">Pemasukan (Bayar Kas)</option>
-                        <option value="keluar">Pengeluaran (Beli Kebutuhan)</option>
-                    </select>
-                </div>
-                <div>
-                    <label class="block text-xs font-medium text-slate-600 mb-1">Metode Pembayaran</label>
-                    <select name="metode"
-                        class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
-                        <option value="Tunai">Tunai</option>
-                        <option value="QRIS">QRIS</option>
-                        <option value="Transfer Bank">Transfer Bank</option>
-                        <option value="E-Wallet">E-Wallet</option>
-                    </select>
-                </div>
-                <div>
-                    <label class="block text-xs font-medium text-slate-600 mb-1">Nominal (Rp)</label>
-                    <input type="number" name="nominal" min="500" step="500" placeholder="5000" required
-                        class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
-                </div>
-                <div>
-                    <label id="label-keterangan" class="block text-xs font-medium text-slate-600 mb-1">Keterangan</label>
-                    <input type="text" name="keterangan" id="keterangan" placeholder="Contoh: Kas minggu ke-1"
-                        class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
-                </div>
-                <div class="md:col-span-6 flex justify-end">
-                    <button type="submit"
-                        class="bg-indigo-600 hover:bg-indigo-700 text-white font-medium text-sm px-5 py-2.5 rounded-lg transition">
-                        + Simpan Catatan
-                    </button>
-                </div>
-            </form>
-        </div>"#.to_string()
-    } else {
-        r#"<div class="bg-amber-50 border border-amber-200 rounded-xl p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-            <div>
-                <h2 class="text-sm font-semibold text-amber-900">Mode Lihat Riwayat Kas</h2>
-                <p class="text-xs text-amber-700 mt-0.5">Login menggunakan nama bendahara untuk mencatat atau menghapus transaksi kas.</p>
-            </div>
-            <a href="/login" class="inline-flex justify-center items-center bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium px-4 py-2 rounded-lg transition">
-                Login Bendahara
-            </a>
-        </div>"#.to_string()
-    };
+    let html = INDEX_HTML
+        .replace("{{USER}}", &escape_html(&user))
+        .replace("{{SALDO}}", &saldo_str)
+        .replace("{{TOTAL_MASUK}}", &format!("Rp {}", format_rupiah(total_masuk)))
+        .replace("{{TOTAL_KELUAR}}", &format!("Rp {}", format_rupiah(total_keluar)))
+        .replace("{{ROWS}}", &rows_html)
+        .replace("{{FILTER_Q}}", &q_val)
+        .replace("{{SEL_JENIS_ALL}}", if jenis_val.is_empty() { "selected" } else { "" })
+        .replace("{{SEL_JENIS_MASUK}}", if jenis_val == "Pemasukan" { "selected" } else { "" })
+        .replace("{{SEL_JENIS_KELUAR}}", if jenis_val == "Pengeluaran" { "selected" } else { "" })
+        .replace("{{SEL_METODE_ALL}}", if metode_val.is_empty() { "selected" } else { "" })
+        .replace("{{SEL_METODE_TUNAI}}", if metode_val == "Tunai" { "selected" } else { "" })
+        .replace("{{SEL_METODE_TRANSFER}}", if metode_val == "Transfer" { "selected" } else { "" });
 
-    let template = include_str!("../templates/index.html");
-    let html = template
-        .replace("{{APP_NAME}}", &escape_html(&state.app_name))
-        .replace("{{STATUS_HEADER}}", &status_header)
-        .replace("{{TOTAL_SALDO}}", &format_rupiah(saldo))
-        .replace("{{TOTAL_MASUK}}", &format_rupiah(total_masuk))
-        .replace("{{TOTAL_KELUAR}}", &format_rupiah(total_keluar))
-        .replace("{{BAGIAN_FORM}}", &bagian_form)
-        .replace("{{BARIS_TABEL}}", &baris_tabel);
-
-    Html(html)
+    Html(html).into_response()
 }
 
-pub async fn halaman_login(State(state): State<AppState>) -> Html<String> {
-    let template = include_str!("../templates/login.html");
-    let html = template
-        .replace("{{APP_NAME}}", &escape_html(&state.app_name))
-        .replace("{{PESAN_ERROR}}", "");
-    Html(html)
-}
-
-pub async fn proses_login(
-    State(state): State<AppState>,
-    Form(form): Form<FormLogin>,
-) -> Response {
-    let nama_input = form.nama.trim();
-    if nama_input == state.bendahara_nama && form.password == state.bendahara_password {
-        let token = buat_token_sesi(nama_input, &state.session_secret);
-        let cookie_val = format!(
-            "{}={}; Path=/; HttpOnly; SameSite=Lax; Max-Age=86400",
-            COOKIE_NAME, token
-        );
-
-        return (
-            StatusCode::SEE_OTHER,
-            [(header::SET_COOKIE, cookie_val)],
-            Redirect::to("/"),
-        )
-            .into_response();
-    }
-
-    let template = include_str!("../templates/login.html");
-    let error_box = r#"<div class="mb-4 rounded-lg bg-rose-50 border border-rose-200 px-4 py-3 text-sm text-rose-700">
-        Nama bendahara atau password salah. Silakan coba lagi.
-    </div>"#;
-
-    let html = template
-        .replace("{{APP_NAME}}", &escape_html(&state.app_name))
-        .replace("{{PESAN_ERROR}}", error_box);
-
-    (StatusCode::UNAUTHORIZED, Html(html)).into_response()
-}
-
-pub async fn proses_logout() -> Response {
-    let cookie_clear = format!(
-        "{}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0",
-        COOKIE_NAME
-    );
-
-    (
-        StatusCode::SEE_OTHER,
-        [(header::SET_COOKIE, cookie_clear)],
-        Redirect::to("/"),
-    )
-        .into_response()
-}
-
-pub async fn tambah_transaksi(
-    State(state): State<AppState>,
+pub async fn tambah_handler(
     headers: HeaderMap,
-    Form(form): Form<FormTransaksi>,
+    State(state): State<AppState>,
+    Form(form): Form<TransaksiForm>,
 ) -> Response {
-    if verifikasi_sesi(&headers, &state).is_none() {
+    if get_logged_in_user(&headers).is_none() {
         return Redirect::to("/login").into_response();
     }
 
-    let jenis_bersih = if form.jenis == "keluar" {
-        "keluar".to_string()
-    } else {
-        "masuk".to_string()
-    };
-    let keterangan_bersih = form.keterangan.trim();
-    let valid_keterangan = jenis_bersih == "masuk" || !keterangan_bersih.is_empty();
+    let mut items = state.data.lock().unwrap();
+    let next_id = items.iter().map(|t| t.id).max().unwrap_or(0) + 1;
 
-    if form.nominal > 0 && !form.nama_siswa.trim().is_empty() && valid_keterangan {
-        let mut data = state.daftar_kas.lock().unwrap();
-        let next_id = data.iter().map(|t| t.id).max().unwrap_or(0) + 1;
-
-        data.push(Transaksi {
-            id: next_id,
-            nama_siswa: form.nama_siswa.trim().to_string(),
-            jenis: jenis_bersih,
-            metode: normalisasi_metode(form.metode.trim()),
-            nominal: form.nominal,
-            keterangan: if keterangan_bersih.is_empty() {
-                "-".to_string()
-            } else {
-                keterangan_bersih.to_string()
-            },
-            tanggal: form.tanggal,
-        });
-
-        storage::simpan_data(&data);
-    }
+    items.push(Transaksi {
+        id: next_id,
+        tanggal: form.tanggal,
+        nama: form.nama.trim().to_string(),
+        jenis: form.jenis,
+        metode: form.metode,
+        nominal: form.nominal,
+        keterangan: form.keterangan.trim().to_string(),
+    });
+    save_data(&items);
 
     Redirect::to("/").into_response()
 }
 
-pub async fn hapus_transaksi(
-    State(state): State<AppState>,
+pub async fn edit_handler(
     headers: HeaderMap,
     Path(id): Path<u64>,
+    State(state): State<AppState>,
+    Form(form): Form<TransaksiForm>,
 ) -> Response {
-    if verifikasi_sesi(&headers, &state).is_none() {
+    if get_logged_in_user(&headers).is_none() {
         return Redirect::to("/login").into_response();
     }
 
-    let mut data = state.daftar_kas.lock().unwrap();
-    data.retain(|item| item.id != id);
-    storage::simpan_data(&data);
+    let mut items = state.data.lock().unwrap();
+    if let Some(item) = items.iter_mut().find(|t| t.id == id) {
+        item.tanggal = form.tanggal;
+        item.nama = form.nama.trim().to_string();
+        item.jenis = form.jenis;
+        item.metode = form.metode;
+        item.nominal = form.nominal;
+        item.keterangan = form.keterangan.trim().to_string();
+        save_data(&items);
+    }
 
     Redirect::to("/").into_response()
+}
+
+pub async fn hapus_handler(
+    headers: HeaderMap,
+    Path(id): Path<u64>,
+    State(state): State<AppState>,
+) -> Response {
+    if get_logged_in_user(&headers).is_none() {
+        return Redirect::to("/login").into_response();
+    }
+
+    let mut items = state.data.lock().unwrap();
+    items.retain(|t| t.id != id);
+    save_data(&items);
+
+    Redirect::to("/").into_response()
+}
+
+pub async fn export_csv_handler(headers: HeaderMap, State(state): State<AppState>) -> Response {
+    if get_logged_in_user(&headers).is_none() {
+        return Redirect::to("/login").into_response();
+    }
+
+    let items = state.data.lock().unwrap();
+    let mut csv = String::from("No,Tanggal,Nama,Jenis,Metode,Keterangan,Nominal\n");
+
+    for (idx, t) in items.iter().enumerate() {
+        let nama = t.nama.replace('"', "\"\"");
+        let ket = t.keterangan.replace('"', "\"\"");
+        csv.push_str(&format!(
+            "{},{},\"{}\",{},{},\"{}\",{}\n",
+            idx + 1,
+            t.tanggal,
+            nama,
+            t.jenis,
+            t.metode,
+            ket,
+            t.nominal
+        ));
+    }
+
+    (
+        [
+            (header::CONTENT_TYPE, "text/csv; charset=utf-8"),
+            (
+                header::CONTENT_DISPOSITION,
+                "attachment; filename=\"laporan-uang-kas.csv\"",
+            ),
+        ],
+        csv,
+    )
+        .into_response()
 }

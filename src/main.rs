@@ -6,52 +6,36 @@ use axum::{
     routing::{get, post},
     Router,
 };
-use handlers::AppState;
+use models::Transaksi;
 use std::{
-    env,
+    net::SocketAddr,
     sync::{Arc, Mutex},
 };
-use tokio::net::TcpListener;
+
+#[derive(Clone)]
+pub struct AppState {
+    pub data: Arc<Mutex<Vec<Transaksi>>>,
+}
 
 #[tokio::main]
 async fn main() {
-    let _ = dotenvy::dotenv();
-
-    let app_name = env::var("APP_NAME").unwrap_or_else(|_| "Kas Kelas".to_string());
-    let host = env::var("APP_HOST").unwrap_or_else(|_| "127.0.0.1".to_string());
-    let port = env::var("APP_PORT").unwrap_or_else(|_| "8080".to_string());
-    let bendahara_nama = env::var("BENDAHARA_NAMA").unwrap_or_else(|_| "sipa".to_string());
-    let bendahara_password =
-        env::var("BENDAHARA_PASSWORD").unwrap_or_else(|_| "sipa 123".to_string());
-    let session_secret = env::var("SESSION_SECRET")
-        .unwrap_or_else(|_| "default-secret-kas-kelas".to_string());
-
-    let addr = format!("{}:{}", host, port);
-
-    let data_awal = storage::muat_data();
     let state = AppState {
-        app_name,
-        bendahara_nama,
-        bendahara_password,
-        session_secret,
-        daftar_kas: Arc::new(Mutex::new(data_awal)),
+        data: Arc::new(Mutex::new(storage::load_data())),
     };
 
     let app = Router::new()
-        .route("/", get(handlers::halaman_utama))
-        .route("/login", get(handlers::halaman_login).post(handlers::proses_login))
-        .route("/logout", post(handlers::proses_logout))
-        .route("/tambah", post(handlers::tambah_transaksi))
-        .route("/hapus/{id}", post(handlers::hapus_transaksi))
+        .route("/", get(handlers::index_handler))
+        .route("/login", get(handlers::login_page).post(handlers::login_action))
+        .route("/logout", post(handlers::logout_action))
+        .route("/tambah", post(handlers::tambah_handler))
+        .route("/edit/:id", post(handlers::edit_handler))
+        .route("/hapus/:id", post(handlers::hapus_handler))
+        .route("/export", get(handlers::export_csv_handler))
         .with_state(state);
 
-    let listener = TcpListener::bind(&addr)
-        .await
-        .expect("Gagal membuka port server");
+    let addr = SocketAddr::from(([127, 0, 0, 1], 8080));
+    println!("Server Kas Kelas berjalan di http://{}", addr);
 
-    println!("Website Kas Kelas aktif di http://{}", addr);
-
-    axum::serve(listener, app)
-        .await
-        .expect("Server berhenti karena error");
+    let listener = tokio::net::TcpListener::bind(addr).await.unwrap();
+    axum::serve(listener, app).await.unwrap();
 }
