@@ -33,7 +33,12 @@ async fn main() {
         .route("/export", get(handlers::export_csv_handler))
         .with_state(state);
 
-    let addr = SocketAddr::from(([127, 0, 0, 1], 8080));
+    let port: u16 = std::env::var("PORT")
+        .ok()
+        .and_then(|p| p.parse().ok())
+        .unwrap_or(8080);
+
+    let addr = SocketAddr::from(([0, 0, 0, 0], port));
     println!("Server Kas Kelas berjalan di http://{}", addr);
 
     let listener = tokio::net::TcpListener::bind(addr).await.unwrap();
